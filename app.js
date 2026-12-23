@@ -123,16 +123,26 @@ function check(){const l=D.attempts.filter(a=>over(a)&&E(a.exam));return'<h2>Sub
 async function publish(id){const a=A(id),given={},note={};for(const q of checkData[id].q.filter(q=>q.type!=='mcq')){const d=marksDraft[id+q.id]||{},v=d.g??a.given?.[q.id]??'';if(v===''||+v<0||+v>+q.marks)return toast('সব marks ঠিকভাবে দাও');given[q.id]=+v;note[q.id]=d.n??a.note?.[q.id]??''}
  await updateDoc(doc(db,'attempts',id),{given,note,pub:true,done:true});toast('Published')}
 async function retake(id){const ph=await getDocs(collection(db,'attempts',id,'photos'));for(const p of ph.docs)await deleteDoc(p.ref);await deleteDoc(doc(db,'attempts',id));toast('মুছে ফেলা হয়েছে');render()}
-function adminExams(){return`<h2>নতুন exam (bank থেকে)</h2><div class="card"><input id="xt" placeholder="Title"><select id="xs" aria-label="Subject">${opts(D.subjects)}</select><input id="xc" placeholder="Chapter (bank-এর বানানের সাথে মিলিয়ে, খালি = সব)"><input id="xp" placeholder="Topic"><div class="row"><label class="grow">Minutes<input id="xd" type="number" value="20" min="1"></label><label class="grow">কয়টা প্রশ্ন<input id="xn" type="number" value="10" min="1"></label></div><label>শুরু<input id="xf" type="datetime-local" value="${local(now())}"></label><label>শেষ<input id="xe" type="datetime-local" value="${local(now()+120*MIN)}"></label><button class="wide" data-act="addExam">Exam তৈরি</button></div><h2>সব exam</h2>`+D.exams.map(e=>`<div class="card"><b>${esc(e.title)}</b><div class="mute">${status(e)} · ${+e.marks} marks</div><label>শুরু<input id="f_${e.id}" type="datetime-local" value="${local(e.from)}"></label><label>শেষ<input id="t_${e.id}" type="datetime-local" value="${local(e.to)}"></label><div class="row"><button data-act="retime" data-id="${e.id}">সময় save</button><button class="alt" data-act="lock" data-id="${e.id}">এখনই lock</button><button class="alt" data-act="delExam" data-id="${e.id}">মুছো</button></div></div>`).join('')}
+let xd={},picked=new Set(),mqImg='';
+const xv=(k,d='')=>esc(xd[k]??d);
+function manualForm(){const t=xd.mtype||'mcq';return`<details class="card" id="mbox" ${xd.open?'open':''}><summary>+ নিজে প্রশ্ন লেখো</summary><select data-xf="mtype" id="mtype" aria-label="Question type">${['mcq','short','broad'].map(x=>`<option ${x===t?'selected':''}>${x}</option>`).join('')}</select><textarea data-xf="mtext" placeholder="প্রশ্ন">${xv('mtext')}</textarea>${t==='mcq'?['A','B','C','D'].map((l,i)=>`<input data-xf="mo${i}" placeholder="Option ${l}" value="${xv('mo'+i)}">`).join('')+`<label class="mute">সঠিক উত্তর<select data-xf="ma">${['A','B','C','D'].map((l,i)=>`<option value="${i}" ${+xd.ma===i?'selected':''}>${l}</option>`).join('')}</select></label>`:''}<label class="mute">Marks<input data-xf="mmarks" type="number" min="0.5" step="0.5" value="${xv('mmarks',t==='mcq'?1:t==='short'?2:5)}"></label><textarea data-xf="mexp" placeholder="ব্যাখ্যা (optional)">${xv('mexp')}</textarea><label class="mute">ছবি / figure (optional)<input type="file" accept="image/*" id="mimg"></label>${mqImg?`<p><img src="${esc(mqImg)}" alt="figure"></p>`:''}<button class="wide" data-act="addQ">প্রশ্ন যোগ করো</button></details>`}
+function picker(sub){const ch=(xd.xc||'').trim(),l=D.bank.filter(q=>q.sub===sub&&(!ch||q.ch===ch));
+ return`<h3>প্রশ্ন বেছে নাও (<span id="pc">${picked.size}</span>টি বাছা হয়েছে)</h3><p class="mute">কিছু না বাছলে bank থেকে নিজে নিজে নেওয়া হবে।</p>`+(l.map(q=>`<label class="opt"><input type="checkbox" data-pick="${q.id}" ${picked.has(q.id)?'checked':''}><span>${esc(q.text)} <span class="mute">(${q.type}, ${+q.marks})</span></span></label>`).join('')||'<p class="mute">এই subject/chapter-এ এখনো প্রশ্ন নেই।</p>')}
+function adminExams(){const sub=xd.xs||D.subjects[0];return`<h2>নতুন exam</h2><div class="card"><input id="xt" data-xf="xt" placeholder="Title" value="${xv('xt')}"><select id="xs" data-xf="xs" aria-label="Subject">${opts(D.subjects,sub)}</select><input id="xc" data-xf="xc" placeholder="Chapter" value="${xv('xc')}"><input id="xp" data-xf="xp" placeholder="Topic" value="${xv('xp')}"><div class="row"><label class="grow">Minutes<input id="xd" data-xf="xd" type="number" min="1" value="${xv('xd',20)}"></label><label class="grow">Auto হলে কয়টা<input id="xn" data-xf="xn" type="number" min="1" value="${xv('xn',10)}"></label></div><label>শুরু<input id="xf" data-xf="xf" type="datetime-local" value="${xv('xf',local(now()))}"></label><label>শেষ<input id="xe" data-xf="xe" type="datetime-local" value="${xv('xe',local(now()+120*MIN))}"></label></div>${manualForm()}<div class="card">${picker(sub)}<button class="wide" data-act="addExam">Exam তৈরি করো</button></div>`+`<h2>সব exam</h2>`+D.exams.map(e=>`<div class="card"><b>${esc(e.title)}</b><div class="mute">${status(e)} · ${+e.marks} marks</div><label>শুরু<input id="f_${e.id}" type="datetime-local" value="${local(e.from)}"></label><label>শেষ<input id="t_${e.id}" type="datetime-local" value="${local(e.to)}"></label><div class="row"><button data-act="retime" data-id="${e.id}">সময় save</button><button class="alt" data-act="lock" data-id="${e.id}">এখনই lock</button><button class="alt" data-act="delExam" data-id="${e.id}">মুছো</button></div></div>`).join('')}
+async function addQ(){const sub=$('xs').value,ch=$('xc').value.trim(),type=xd.mtype||'mcq',text=(xd.mtext||'').trim();if(!ch)return toast('উপরে আগে Chapter লেখো');if(!text)return toast('প্রশ্ন লেখো');
+ const q={sub,ch,type,text,marks:+(xd.mmarks||(type==='mcq'?1:type==='short'?2:5)),exp:xd.mexp||''};if(!(q.marks>0))return toast('Marks ঠিক করো');
+ if(type==='mcq'){const all=[0,1,2,3].map(i=>(xd['mo'+i]||'').trim()),a=+(xd.ma||0);if(all.filter(Boolean).length<2||!all[a])return toast('অন্তত ২টা option আর সঠিক উত্তর দাও');q.o=all.filter(Boolean);q.a=all.slice(0,a).filter(Boolean).length}
+ if(mqImg)q.img=mqImg;const id=uid();await setDoc(doc(db,'bank',id),q);if(!D.bank.some(x=>x.id===id))D.bank.push({id,...q});picked.add(id);
+ for(const k of['mtext','mo0','mo1','mo2','mo3','ma','mexp','mmarks'])delete xd[k];mqImg='';xd.open=true;toast('প্রশ্ন যোগ হয়েছে');render()}
 async function addExam(){const sub=$('xs').value,ch=$('xc').value.trim(),title=$('xt').value.trim(),from=+new Date($('xf').value),to=+new Date($('xe').value),dur=+$('xd').value,n=+$('xn').value;
  if(!title||!(to>from)||!(dur>0))return toast('Title, সময় আর minutes ঠিক করো');
- const pool=D.bank.filter(q=>q.sub===sub&&(!ch||q.ch===ch)).sort(()=>Math.random()-.5).slice(0,n);if(!pool.length)return toast('Bank-এ এই chapter-এর প্রশ্ন নেই');
+ const pool=picked.size?[...picked].map(i=>D.bank.find(q=>q.id===i)).filter(q=>q&&q.sub===sub):D.bank.filter(q=>q.sub===sub&&(!ch||q.ch===ch)).sort(()=>Math.random()-.5).slice(0,n);if(!pool.length)return toast('আগে প্রশ্ন যোগ করো বা বেছে নাও');
  const id=uid(),b=writeBatch(db),k={};
  const q=pool.map(x=>{k[x.id]={exp:x.exp||''};if(x.type==='mcq')k[x.id].a=x.a;const p={id:x.id,type:x.type,text:x.text,marks:x.marks};if(x.o)p.o=x.o;if(x.img)p.img=x.img;return p});
  if(JSON.stringify(q).length>900000)return toast('Figure-এর size বেশি, প্রশ্ন কমাও');
  b.set(doc(db,'papers',id),{q});b.set(doc(db,'keys',id),{k});
  b.set(doc(db,'exams',id),{title,sub,ch:ch||'সব chapter',topic:$('xp').value.trim(),dur,from,to,count:q.length,marks:q.reduce((s,x)=>s+x.marks,0),broad:q.some(x=>x.type==='broad'),written:q.some(x=>x.type!=='mcq')});
- await b.commit();toast(q.length+'টা প্রশ্ন দিয়ে exam তৈরি');render()}
+ await b.commit();toast(q.length+'টা প্রশ্ন দিয়ে exam তৈরি');picked.clear();xd={};render()}
 function bank(){const g={};D.bank.forEach(q=>((g[q.sub]??={})[q.ch]??=[]).push(q));
  return`<h2>Subject যোগ</h2><div class="row"><input class="grow" id="ns" placeholder="যেমন: Math"><button data-act="addSub">Add</button></div>`+D.subjects.map(s=>`<h2>${esc(s)}</h2>`+(Object.entries(g[s]||{}).map(([c,l])=>`<details class="card"><summary>${esc(c)} (${l.length})</summary>${l.map(q=>`<p><span class="mute">${q.type} · ${+q.marks}</span> ${esc(q.text)}</p>${fig(q)}<button class="alt" data-act="delQ" data-id="${q.id}">মুছো</button>`).join('')}</details>`).join('')||'<p class="mute">প্রশ্ন নেই।</p>')).join('')}
 const SAMPLE='Q: নিউটনের একক কোন রাশির?\nA) ভর\nB) বল\nC) কাজ\nD) ক্ষমতা\nAns: B\nExp: বলের SI একক নিউটন।\n\nQ: জড়তা কী?\nType: short\nMarks: 2';
@@ -164,7 +174,7 @@ const acts={
  logout:()=>signOut(auth),
  tab:id=>{tab=id;render()},open:openCheck,publish,
  retake:(id,el)=>{if(el.dataset.sure)return retake(id);el.dataset.sure=1;el.textContent='নিশ্চিত? আবার চাপো'},
- addExam,
+ addExam,addQ,
  retime:async id=>{const from=+new Date($('f_'+id).value),to=+new Date($('t_'+id).value);if(!(to>from))return toast('সময় ঠিক করো');await updateDoc(doc(db,'exams',id),{from,to});toast('Save হয়েছে')},
  lock:async id=>{const t=Date.now();await updateDoc(doc(db,'exams',id),{to:t});toast('Lock হয়েছে');render()},
  delExam:async(id,el)=>{if(!el.dataset.sure){el.dataset.sure=1;el.textContent='নিশ্চিত?';return}for(const c of['exams','papers','keys'])await deleteDoc(doc(db,c,id));render()},
@@ -181,13 +191,18 @@ document.addEventListener('click',async ev=>{const el=ev.target.closest('[data-a
 document.addEventListener('input',ev=>{const t=ev.target,d=t.dataset;
  if(t.id==='nm'){name=t.value.trim();store.set('neon-name',name)}
  if(t.id==='it')imp.t=t.value;if(t.id==='ic')imp.ch=t.value;if(t.id==='is')imp.sub=t.value;
+ if(d.xf)xd[d.xf]=t.value;
  if(d.md)(marksDraft[d.md]??={})[d.f]=t.value;
  if(d.ans)setAns(d.ans,t.type==='radio'?+t.value:t.value)});
 document.addEventListener('change',async ev=>{const t=ev.target;
- try{if(t.id==='fs'){flt={sub:t.value,ch:''};render()}
+ try{if(t.dataset.pick){t.checked?picked.add(t.dataset.pick):picked.delete(t.dataset.pick);$('pc').textContent=picked.size}
+  if(t.id==='xs'){xd.xs=t.value;picked.clear();render()}
+  if(t.id==='xc'||t.id==='mtype'){xd[t.dataset.xf]=t.value;if(t.id==='mtype'){delete xd.mmarks;xd.open=true}render()}
+  if(t.id==='fs'){flt={sub:t.value,ch:''};render()}
   if(t.id==='fc'){flt.ch=t.value;render()}
   const f=t.files?.[0];if(!f)return;
   if(t.id==='ifile'){imp.t=(await readFile(f)).trim();$('it').value=imp.t;toast('File পড়া হয়েছে, দেখে Preview দাও')}
+  if(t.id==='mimg'){mqImg=await shrink(f,600);xd.open=true;render()}
   if(t.id==='ifig'){fimg=await shrink(f,600);toast('Figure নেওয়া হয়েছে')}
   if(t.dataset.photo){const q=t.dataset.photo,a=A(arg),data=await shrink(f,1100);toast('Upload হচ্ছে…');
    await setDoc(doc(db,'attempts',a.id,'photos',q),{data});await updateDoc(doc(db,'attempts',a.id),{photos:{...a.photos,[q]:true}});a.photos={...a.photos,[q]:true};photos[q]=data;toast('ছবি upload হয়েছে');render()}
