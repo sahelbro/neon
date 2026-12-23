@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Authentication > Users থেকে admin-এর UID কপি করে এখানে বসাও
+    function admin() { return request.auth != null && request.auth.uid == 'PASTE_ADMIN_UID'; }
+    function signed() { return request.auth != null; }
+    function now() { return request.time.toMillis(); }
+    function ex(id) { return get(/databases/$(database)/documents/exams/$(id)).data; }
+    function within(a, extra) {
+      return now() <= a.start.toMillis() + ex(a.exam).dur * 60000 + extra
+          && now() <= ex(a.exam).to + extra;
+    }
+
+    match /config/{d} { allow read: if true; allow write: if admin(); }
+    match /exams/{d}  { allow read: if true; allow write: if admin(); }
+    match /notes/{d}  { allow read: if true; allow write: if admin(); }
+    match /links/{d}  { allow read: if true; allow write: if admin(); }
+    match /bank/{d}   { allow read, write: if admin(); }
+
+    // প্রশ্ন: exam শুরুর সময়ের আগে কেউ পড়তে পারবে না
+    match /papers/{id} {
+      allow read: if admin() || (signed() && now() >= ex(id).from);
+      allow write: if admin();
+    }
+    // সঠিক উত্তর: নিজের exam submit করার পরেই পড়া যাবে
+    match /keys/{id} {
+      allow read: if admin() || (signed() &&
+        get(/databases/$(database)/documents/attempts/$(id + '_' + request.auth.uid)).data.done == true);
+      allow write: if admin();
+    }
+
+    match /attempts/{aid} {
+      allow read: if admin() || (signed() && resource.data.uid == request.auth.uid);
+      allow create: if signed()
+        && aid == request.resource.data.exam + '_' + request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.start == request.time
+        && request.resource.data.done == false && request.resource.data.pub == false
+        && request.resource.data.given == {} && request.resource.data.note == {}
+        && now() >= ex(request.resource.data.exam).from
+        && now() <= ex(request.resource.data.exam).to;
+      allow update: if admin() || (signed()
+        && resource.data.uid == request.auth.uid && resource.data.done == false
+        && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done'])
+             && request.resource.data.done == true)
+          || (within(resource.data, 30000)
+             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ans', 'mark', 'done']))
+          || (within(resource.data, 330000)
+             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photos', 'done']))
+        ));
+      allow delete: if admin();
+
+      match /photos/{q} {
+        function parent() { return get(/databases/$(database)/documents/attempts/$(aid)).data; }
+        allow read: if admin() || (signed() && parent().uid == request.auth.uid);
+        allow create, update: if signed() && parent().uid == request.auth.uid
+          && parent().done == false && within(parent(), 330000)
+          && request.resource.data.data.size() < 900000;
+        allow delete: if admin();
+      }
+    }
+  }
+}
